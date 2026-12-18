@@ -1,0 +1,69 @@
+# Include inside nginx's http {} context. Replace every omego.example and certificate path.
+# Build ui/dist and copy its CONTENTS into /srv/omego/ui/dist before enabling this server.
+map $http_upgrade $omego_connection_upgrade {
+    default upgrade;
+    '' close;
+}
+
+# Same-origin polling GETs may omit Origin. Preserve any supplied origin so a
+# hostile origin is still rejected; supply the public origin only when absent.
+# The API is loopback-only and trusts this proxy to normalize these requests.
+map $http_origin $omego_request_origin {
+    default $http_origin;
+    '' $scheme://$host;
+}
+
+# Do not trust client-supplied forwarding headers for rate limiting.
+# Behind another proxy, configure trusted real_ip sources before using $binary_remote_addr.
+limit_req_zone $binary_remote_addr zone=omego_requests:10m rate=10r/s;
+limit_conn_zone $binary_remote_addr zone=omego_connections:10m;
+
+server {
+    listen 80;
+    server_name omego.example;
+    return 301 https://omego.example$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name omego.example;
+    ssl_certificate /etc/letsencrypt/live/omego.example/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/omego.example/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    root /srv/omego/ui/dist;
+    index index.html;
+    server_tokens off;
+    client_max_body_size 128k;
+    access_log off;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header X-Frame-Options DENY always;
+    add_header Permissions-Policy "camera=(self), microphone=(self), geolocation=()" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    # Framer Motion uses inline style attributes. The application needs no inline scripts.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' wss://omego.example; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'" always;
+
+    location ~ /\. {
+        deny all;
+    }
+    location /socket.io/ {
+        limit_req zone=omego_requests burst=40 nodelay;
+        limit_req_status 429;
+        limit_conn omego_connections 20;
+        proxy_pass http://127.0.0.1:8888;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $omego_connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header Origin $omego_request_origin;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 75s;
+        proxy_send_timeout 75s;
+        proxy_buffering off;
+    }
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

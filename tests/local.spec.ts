@@ -1,0 +1,126 @@
+import { test, expect } from '@playwright/test';
+import { createRequire } from 'node:module';
+const require = createRequire(new URL('../ui/package.json', import.meta.url));
+const { io } = require('socket.io-client');
+
+function event(socket: any, name: string): Promise<any> {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error(`Timed out: ${name}`)), 5000);
+    socket.once(name, (data: any) => { clearTimeout(timeout); resolve(data); });
+  });
+}
+
+test('local signaling: match, chat, SDP, ICE, cancel, next, disconnect, nickname cleanup', async () => {
+  const sockets: any[] = [];
+  async function connect(nick: string, did = nick) {
+    const s = io('http://localhost:8888', { auth: { nick, did }, forceNew: true, reconnection: false });
+    sockets.push(s);
+    await event(s, 'welcome');
+    return s;
+  }
+  try {
+    const a = await connect('test_alice');
+    const b = await connect('test_bob');
+    const c = await connect('test_carol');
+    const searching = event(a, 'searching'); a.emit('find_match'); await searching;
+    a.emit('cancel_search');
+    const bSearching = event(b, 'searching'); b.emit('find_match'); await bSearching;
+    const matchA = event(a, 'matched'); const matchB = event(b, 'matched');
+    a.emit('find_match');
+    expect((await matchA).partnerId).toBe(b.id);
+    expect((await matchB).partnerId).toBe(a.id);
+    const message = event(b, 'message'); a.emit('message', 'hello');
+    expect(await message).toEqual({ from: 'test_alice', text: 'hello' });
+    for (const [name, field, value] of [
+      ['webrtc_offer', 'offer', { type: 'offer', sdp: 'local-offer' }],
+      ['webrtc_answer', 'answer', { type: 'answer', sdp: 'local-answer' }],
+      ['ice_candidate', 'candidate', { candidate: 'local-ice' }],
+    ] as const) {
+      const received = event(b, name); a.emit(name, { [field]: value, to: b.id });
+      expect(await received).toEqual({ [field]: value, from: a.id });
+    }
+    // Paired users cannot enter another match, and outsiders cannot signal a peer.
+    a.emit('find_match');
+    const cSearching = event(c, 'searching'); c.emit('find_match'); await cSearching;
+    let injected = false; b.once('webrtc_offer', () => { injected = true; });
+    c.emit('webrtc_offer', { offer: {}, to: b.id });
+    const left = event(b, 'partner_left'); a.emit('next', { partnerId: c.id }); await left;
+    const ac = event(a, 'matched'); const ca = event(c, 'matched'); a.emit('find_match');
+    await ac; await ca;
+    expect(injected).toBe(false);
+    const disconnected = event(c, 'partner_left'); a.disconnect(); await disconnected;
+    const reclaimed = await connect('test_alice', 'new-device');
+    expect(reclaimed.connected).toBe(true);
+    // Same-device refresh must not leave the replacement nickname unclaimed.
+    const replacement = await connect('test_alice', 'new-device');
+    expect(reclaimed.connected).toBe(false);
+    const rejected = io('http://localhost:8888', { auth: { nick: 'test_alice', did: 'other-device' }, reconnection: false });
+    sockets.push(rejected); await event(rejected, 'nick_taken');
+    expect(replacement.connected).toBe(true);
+  } finally { sockets.forEach((s) => s.disconnect()); }
+});
+
+test('two browsers exchange real WebRTC video locally, skip, cancel and release cameras', async ({ browser }) => {
+  const contexts = await Promise.all([browser.newContext({ permissions: ['camera', 'microphone'] }), browser.newContext({ permissions: ['camera', 'microphone'] })]);
+  const pages = await Promise.all(contexts.map((c) => c.newPage()));
+  const external: string[] = [];
+  const errors: string[] = [];
+  for (const page of pages) {
+    page.on('request', (req) => { if (!['localhost', '127.0.0.1'].includes(new URL(req.url()).hostname)) external.push(req.url()); });
+    page.on('pageerror', (error) => errors.push(error.message));
+  }
+  try {
+    for (const [i, page] of pages.entries()) {
+      await page.addInitScript(() => {
+        const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        (window as any).__mediaTracks = [];
+        navigator.mediaDevices.getUserMedia = async (constraints) => {
+          const stream = await getUserMedia(constraints);
+          (window as any).__mediaTracks.push(...stream.getTracks());
+          return stream;
+        };
+      });
+      await page.goto('/');
+      await expect(page).toHaveTitle('OmeGo');
+      await page.getByRole('button', { name: 'Get started' }).click();
+      await page.getByPlaceholder('Enter a nickname...').fill(`browser_${i}`);
+      await page.getByRole('button', { name: 'Start Chatting' }).click();
+      await expect(page.getByRole('button', { name: 'Find Someone' })).toBeEnabled();
+      await page.getByRole('button', { name: 'Find Someone' }).click();
+    }
+    for (const page of pages) {
+      await expect.poll(() => page.locator('video').first().evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 15000 }).toBeGreaterThan(0);
+      await expect.poll(() => page.locator('video').first().evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0);
+    }
+    const previousStreams = await Promise.all(pages.map((page) => page.locator('video').first().evaluate((v: HTMLVideoElement) => (v.srcObject as MediaStream).id)));
+    await pages[0].getByRole('button', { name: 'Next', exact: true }).click();
+    for (const [index, page] of pages.entries()) {
+      await expect.poll(() => page.locator('video').first().evaluate((v: HTMLVideoElement) => (v.srcObject as MediaStream)?.id)).not.toBe(previousStreams[index]);
+      await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeVisible();
+      await expect.poll(() => page.locator('video').first().evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 15000 }).toBeGreaterThan(0);
+    }
+    await pages[0].getByRole('button', { name: 'Leave', exact: true }).click();
+    await expect(pages[0].getByRole('button', { name: 'Get started' })).toBeVisible();
+    await expect.poll(() => pages[0].evaluate(() => (window as any).__mediaTracks.every((track: MediaStreamTrack) => track.readyState === 'ended'))).toBe(true);
+    await expect(pages[1].getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
+    await pages[1].getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(pages[1].getByRole('button', { name: 'Find Someone' })).toBeVisible();
+    expect(external).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally { await Promise.all(contexts.map((c) => c.close())); }
+});
+
+test('denied camera leaves a usable local error and exit', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.addInitScript(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('Denied', 'NotAllowedError')); });
+  try {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Get started' }).click();
+    await page.getByPlaceholder('Enter a nickname...').fill('no_camera');
+    await page.getByRole('button', { name: 'Start Chatting' }).click();
+    await expect(page.getByText('Camera access denied', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Leave', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Get started' })).toBeVisible();
+  } finally { await context.close(); }
+});

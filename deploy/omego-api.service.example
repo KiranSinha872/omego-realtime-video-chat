@@ -1,0 +1,26 @@
+[Unit]
+Description=OmeGo Socket.IO signaling server
+After=network.target
+
+[Service]
+Type=simple
+User=omego
+Group=omego
+WorkingDirectory=/srv/omego/api
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/omego/api.env
+# Install Bun from its official distribution, or change this path to your own installation.
+ExecStart=/usr/local/bin/bun run main.ts
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
