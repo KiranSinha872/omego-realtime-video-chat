@@ -28,11 +28,9 @@ the active repository has fresh OmeGo history. The clean export excludes Git met
   builds, and test artifacts; retains safe env examples and legal notices.
 - `git diff --check` passed.
 
-Browser tests use synthetic cameras/microphones on one computer. Physical media,
-external NAT traversal, live HTTPS hosting, nginx/systemd, and load were not tested.
-Production templates require your domain, certificates, and host paths. No
-deployment was performed by these checks; Git publication to your own repository
-was requested separately afterward.
+The local baseline used synthetic cameras/microphones on one computer.
+Physical media quality, external NAT traversal, nginx/systemd, and load were not
+tested. HTTPS hosting was subsequently deployed and checked as recorded below.
 
 Run `npm run dev` and open http://localhost:5173. See README.md for architecture,
 DEPLOYMENT.md for hosting/fresh-repository instructions, and AUDIT.md for findings.
@@ -42,5 +40,25 @@ DEPLOYMENT.md for hosting/fresh-repository instructions, and AUDIT.md for findin
 Added Render Free single-instance configuration and Vercel UI-only build settings.
 The nine local regression tests and full check command still pass. Vercel-mode
 build verification rejects missing backend configuration and succeeds with an
-explicit HTTPS backend origin. Live hosting verification is pending account
-connection and creation of the frontend/backend services.
+explicit HTTPS backend origin. The Render Blueprint and the configured Vercel
+fields were validated against the providers' published schema definitions.
+
+## Completed hosted deployment
+
+- Vercel production: https://omego-realtime-video-chat.vercel.app.
+- Render backend: https://omego-api.onrender.com, Free plan, Singapore, one process.
+- Frontend build uses the Render HTTPS origin; backend allows the exact Vercel
+  production origin. No wildcard browser origin is enabled.
+- Both hosted Playwright checks passed: HTTPS health, authorized/unauthorized
+  Socket.IO polling and WebSocket handshakes; and two real Chrome contexts
+  receiving moving video and live audio tracks, fresh remote streams after Next,
+  Leave, and Cancel without uncaught page errors.
+- The browser test uses simulated cameras/microphones, not physical devices.
+- Screenshot evidence is saved locally at `artifacts/omego-hosted-video-test.png`
+  and is intentionally ignored by Git.
+- `tests/hosted.spec.ts` runs only when `OMEGO_BASE_URL` is set. The ordinary
+  `npm test` continues selecting the nine local regression/security tests.
+
+Default ICE configuration remains empty. Cross-network calls may require your
+own STUN/TURN configuration; no TURN relay or credentials were added. Render
+Free idle wake-up delays and in-memory session resets remain expected behavior.

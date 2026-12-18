@@ -1,10 +1,14 @@
 # omego-realtime-video-chat
 
-**OmeGo** — local anonymous random video chat, built with the existing React 19, Vite 7,
+**OmeGo** — anonymous random video chat, built with the existing React 19, Vite 7,
 TypeScript, Tailwind CSS v4, Framer Motion, Bun, Socket.IO 4, and native WebRTC stack.
 Pick a nickname, find another waiting user, talk over peer-to-peer video/audio,
 skip to another match, or leave. English, Korean, Russian, and Uzbek UI translations
 and light/dark themes are retained.
+
+**Live app:** [omego-realtime-video-chat.vercel.app](https://omego-realtime-video-chat.vercel.app)
+
+**Backend health:** [omego-api.onrender.com](https://omego-api.onrender.com)
 
 ## Run locally
 
@@ -123,3 +127,13 @@ Bun/Socket.IO backend (`api/`, Singapore). `render.yaml` and `ui/vercel.json`
 define the builds. Set the actual backend HTTPS origin as Vercel `VITE_API_URL`
 and the actual frontend HTTPS origin as Render `CLIENT_ORIGINS`.
 See [the split-hosting instructions](DEPLOYMENT.md#vercel-frontend--render-backend).
+
+To rerun the live hosting checks with synthetic cameras/microphones:
+
+```sh
+OMEGO_BASE_URL=https://omego-realtime-video-chat.vercel.app OMEGO_API_URL=https://omego-api.onrender.com npm test
+```
+
+These checks cover HTTPS health, authorized/unauthorized Socket.IO origins,
+polling, WebSocket, two-browser video/audio tracks, re-matching, Leave, and Cancel.
+They do not establish cross-network NAT traversal without STUN/TURN.

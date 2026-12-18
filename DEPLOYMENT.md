@@ -156,3 +156,24 @@ Render Free can sleep after 15 minutes without inbound traffic and take about
 one minute to wake. Restart/redeploy clears the in-memory queue and active
 sessions. Free hosting is for demos, not an availability guarantee. No database
 or paid service is created by this configuration.
+
+### Current live deployment
+
+- Frontend: https://omego-realtime-video-chat.vercel.app (Vercel Hobby, root `ui`).
+- Backend: https://omego-api.onrender.com (Render Free, Singapore, one process).
+- Vercel `VITE_API_URL`: `https://omego-api.onrender.com`.
+- Render `CLIENT_ORIGINS`: `https://omego-realtime-video-chat.vercel.app`.
+- Backend binds `0.0.0.0` on Render's assigned port; HTTPS is terminated by Render.
+- No hosted database or TURN server was provisioned. Host ICE candidates only.
+- Service identifiers and non-secret deployment metadata are in `deploy/hosted.json`.
+
+The initial temporary deny-all origin was replaced by the exact frontend origin.
+Production polling and WebSocket connections, rejected unauthorized origins,
+two-browser video/audio tracks, Next/re-match, Leave, and Cancel were checked on
+the live domains. Tests used synthetic media on one computer. Other networks,
+physical camera/audio quality, and public-traffic load are not covered.
+
+The backend remains at the free tier: idle sleep and deployment/restart reset
+behavior still apply. Preview URLs are not in the production origin allowlist.
+To test a Vercel preview intentionally, add only its exact origin to Render's
+comma-separated allowlist and remove it when no longer needed.

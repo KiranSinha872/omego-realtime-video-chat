@@ -1,0 +1,12 @@
+{
+  "frontend": "https://omego-realtime-video-chat.vercel.app",
+  "backend": "https://omego-api.onrender.com",
+  "vercelProject": "omego-realtime-video-chat",
+  "vercelTeam": "kiran-90ce",
+  "renderServiceId": "srv-dcilaq6k1f9s73bfbt40",
+  "renderBlueprintId": "exs-dcilakivcj2c7388749g",
+  "renderPlan": "free",
+  "renderRegion": "singapore",
+  "backendInstances": 1,
+  "iceServersConfigured": false
+}
