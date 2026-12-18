@@ -137,7 +137,7 @@ The Vite development proxy is only for local use and is not a production proxy.
    root directory: `api`. Keep one backend instance.
 3. Set Vercel's **Production** build environment `VITE_API_URL` to the actual
    Render backend origin, e.g. `https://your-service.onrender.com`, without a
-   trailing slash. Leave `VITE_ICE_SERVERS` unset on Vercel for Cloudflare STUN, set it to `[]` for host-only calls, or
+   trailing slash. Leave `VITE_ICE_SERVERS` unset on Vercel for Cloudflare and Twilio STUN, set it to `[]` for host-only calls, or
    explicitly configure ICE servers you control. Deploy/redeploy the frontend.
    Builds on Vercel fail early if an HTTPS API origin is missing.
 4. Make sure the backend's `CLIENT_ORIGINS` contains the actual frontend origin.
@@ -163,7 +163,7 @@ or paid service is created by this configuration.
 - Vercel `VITE_API_URL`: `https://omego-api.onrender.com`.
 - Render `CLIENT_ORIGINS`: `https://omego-realtime-video-chat.vercel.app`.
 - Backend binds `0.0.0.0` on Render's assigned port; HTTPS is terminated by Render.
-- No hosted database or TURN server was provisioned. Production uses `stun:stun.cloudflare.com:3478` for address discovery.
+- No hosted database or TURN server was provisioned. Production uses `stun:stun.cloudflare.com:3478` and `stun:global.stun.twilio.com:3478` for address discovery.
 - Service identifiers and non-secret deployment metadata are in `deploy/hosted.json`.
 
 The initial temporary deny-all origin was replaced by the exact frontend origin.

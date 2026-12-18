@@ -57,7 +57,7 @@ fields were validated against the providers' published schema definitions.
 - Screenshot evidence is saved locally at `artifacts/omego-hosted-video-test.png`
   and is intentionally ignored by Git.
 - `tests/hosted.spec.ts` runs only when `OMEGO_BASE_URL` is set. The ordinary
-  `npm test` continues selecting eleven local tests including blocked ICE and autoplay recovery.
+  `npm test` continues selecting twelve local tests including blocked ICE and autoplay recovery, simultaneous ICE restarts, simulated video stalls and congestion.
 
-Local ICE configuration remains empty. Vercel uses Cloudflare STUN; no TURN relay or credentials were added. Render
+Local ICE configuration remains empty. Vercel uses Cloudflare and Twilio STUN; no TURN relay or credentials were added. Render
 Free idle wake-up delays and in-memory session resets remain expected behavior.

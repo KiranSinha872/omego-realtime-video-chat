@@ -101,11 +101,19 @@ services. Dependencies require network access to install; the local app does not
 
 Local WebRTC uses host ICE candidates only, suitable for the same computer
 or a reachable local network. Production builds with an HTTPS API URL and no
-ICE override use Cloudflare STUN for public address discovery. This exposes
-the client's network address to the STUN service. Some networks require TURN. Set `VITE_ICE_SERVERS` to a JSON array of your
+ICE override use Cloudflare and Twilio STUN for public address discovery. This exposes
+the client's network address to both STUN services. Some networks require TURN. Set `VITE_ICE_SERVERS` to a JSON array of your
 own `RTCIceServer` entries to enable that explicitly. Restart Vite after env changes.
 For LAN use, also explicitly configure bind addresses, API URL, allowed origins,
 and trusted HTTPS: camera access requires localhost or a secure context.
+
+Open **Call details** during a match to see ICE state, received video packets,
+decoded frames and local restart count. These counters stay in the browser.
+If packets increase but frames stay flat, the decoder may be stalled. OmeGo
+retries negotiation up to three times with backoff while signaling is intact.
+A sustained bandwidth limit, packet loss or high latency temporarily lowers
+the video send rate on browsers with writable sender parameters. Losing the
+Socket.IO session still ends the match. Direct calls can fail on restrictive NATs.
 
 State is single-process and ephemeral; restarting the API clears all sessions.
 The app has no moderation, accounts, persistent sessions, or horizontal scaling.

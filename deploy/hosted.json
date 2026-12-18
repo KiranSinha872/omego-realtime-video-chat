@@ -9,6 +9,6 @@
   "renderRegion": "singapore",
   "backendInstances": 1,
   "iceServersConfigured": true,
-  "stun": "stun:stun.cloudflare.com:3478",
+  "stun": ["stun:stun.cloudflare.com:3478", "stun:global.stun.twilio.com:3478"],
   "turnConfigured": false
 }

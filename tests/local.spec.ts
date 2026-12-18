@@ -181,3 +181,78 @@ test('mobile playback recovers from autoplay rejection with streamless tracks', 
     }
   } finally { await Promise.all(pages.map(page => page.close())); }
 });
+
+test('same match survives simultaneous ICE restarts, congestion and a video stall', async ({ browser }) => {
+  test.setTimeout(75000);
+  const pages = await Promise.all([browser.newPage(), browser.newPage()]);
+  const errors: string[] = [];
+  try {
+    for (const [i, page] of pages.entries()) {
+      page.on('pageerror', error => errors.push(error.message));
+      await page.addInitScript(index => {
+        localStorage.setItem('nick', 'recover_' + index);
+        localStorage.setItem('did', 'recover_' + index);
+        const w = window as any;
+        window.RTCPeerConnection = class extends RTCPeerConnection {
+          constructor(config?: RTCConfiguration) {
+            super(config);
+            w.peer = this;
+          }
+          async getStats(selector?: MediaStreamTrack | null) {
+            const stats = new Map(await super.getStats(selector));
+            stats.forEach(s => {
+              if (s.kind !== 'video') return;
+              if (w.congested && s.type === 'outbound-rtp') s.qualityLimitationReason = 'bandwidth';
+              if (w.frozen && s.type === 'inbound-rtp') s.framesDecoded = 0;
+            });
+            return stats;
+          }
+        };
+      }, i);
+      await page.goto('/');
+      await page.getByRole('button', {name: 'Find Someone'}).click();
+      if (!i) await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    }
+    const state = (page: typeof pages[number]) => page.evaluate(() => {
+      const pc = (window as any).peer as RTCPeerConnection;
+      const video = document.querySelector('video')!;
+      return {
+        key: pc.localDescription?.sdp.match(/a=ice-ufrag:(\S+)/)?.[1],
+        stream: (video.srcObject as MediaStream)?.id,
+        time: video.currentTime,
+        cap: pc.getSenders().find(s => s.track?.kind === 'video')?.getParameters().encodings[0]?.maxBitrate,
+        connected: pc.connectionState === 'connected' && pc.signalingState === 'stable',
+      };
+    });
+    for (const page of pages) {
+      await page.getByText('Call details').click();
+      await expect(page.getByText(/Decoded frames · [1-9]/)).toBeVisible({ timeout: 10000 });
+    }
+    const before = await Promise.all(pages.map(state));
+    await Promise.all(pages.map(page => page.evaluate(() => window.dispatchEvent(new Event('online')))));
+    for (const [i,page] of pages.entries()) {
+      await page.bringToFront();
+      await expect.poll(async () => {
+        const now = await state(page);
+        return now.connected && !!now.key && now.key !== before[i].key && now.stream === before[i].stream &&
+          now.time > before[i].time + 0.6;
+      }, {timeout: 10000}).toBe(true);
+      await page.locator('video').first().evaluate((video: HTMLVideoElement) =>
+        new Promise<void>((resolve, reject) => {
+          const timeout = setTimeout(() => reject(new Error(JSON.stringify([document.visibilityState,video.paused,video.readyState,video.currentTime,video.videoWidth,video.getVideoPlaybackQuality().totalVideoFrames,document.querySelector('details')?.textContent]))), 12000);
+          video.requestVideoFrameCallback(() => { clearTimeout(timeout); resolve(); });
+        }));
+    }
+    const page = pages[0];
+    await page.evaluate(() => { (window as any).congested = true; });
+    await expect.poll(async () => (await state(page)).cap, {timeout: 9000}).toBe(320000);
+    await page.evaluate(() => { (window as any).congested = false; (window as any).frozen = true; });
+    const prior = await state(page);
+    await expect.poll(async () => (await state(page)).key, {timeout: 19000}).not.toBe(prior.key);
+    await page.evaluate(() => { (window as any).frozen = false; });
+    await expect.poll(async () => (await state(page)).cap, {timeout: 15000}).toBeUndefined();
+    await expect(page.getByText('recover_1', {exact:true})).toBeVisible({timeout: 10000});
+    expect((await state(page)).stream).toBe(prior.stream);
+    expect(errors).toEqual([]);
+  } finally { await Promise.all(pages.map(page => page.close())); }
+});

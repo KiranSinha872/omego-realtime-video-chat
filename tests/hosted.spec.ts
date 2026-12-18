@@ -39,6 +39,7 @@ test('hosted browsers exchange video, rematch, leave, and cancel', async ({ brow
   const contexts = await Promise.all([browser.newContext({ isMobile: true, viewport: {width: 390, height: 844}, permissions: ['camera', 'microphone'] }), browser.newContext({ permissions: ['camera', 'microphone'] })]);
   const pages = await Promise.all(contexts.map((context) => context.newPage()));
   const errors: string[] = [];
+  const run = Date.now().toString(36);
   try {
     for (const [index, page] of pages.entries()) {
       page.on('pageerror', (error) => errors.push(error.message));
@@ -46,7 +47,7 @@ test('hosted browsers exchange video, rematch, leave, and cancel', async ({ brow
         window.RTCPeerConnection = class extends RTCPeerConnection {
           constructor(config?: RTCConfiguration) {
             super(config);
-            console.info('ICE servers:', this.getConfiguration().iceServers?.length);
+            (window as any).probePC = this;
             this.addEventListener('icecandidate', e => {
               if (e.candidate) console.info('ICE type:', e.candidate.type);
             });
@@ -57,7 +58,7 @@ test('hosted browsers exchange video, rematch, leave, and cancel', async ({ brow
       await page.goto(frontend!);
       await expect(page).toHaveTitle('OmeGo');
       await page.getByRole('button', { name: 'Get started' }).click();
-      await page.getByPlaceholder('Enter a nickname...').fill(`hosted_browser_${index}`);
+      await page.getByPlaceholder('Enter a nickname...').fill(`probe_${run}_${index}`);
       await page.getByRole('button', { name: 'Start Chatting' }).click();
       await expect(page.getByRole('button', { name: 'Find Someone' })).toBeEnabled({ timeout: 30_000 });
       await page.getByRole('button', { name: 'Find Someone' }).click();
@@ -73,6 +74,45 @@ test('hosted browsers exchange video, rematch, leave, and cancel', async ({ brow
     }
     await pages[0].screenshot({ path: 'artifacts/omego-hosted-video-test.png', fullPage: true });
     const previous = await Promise.all(pages.map((page) => page.locator('video').first().evaluate((video: HTMLVideoElement) => (video.srcObject as MediaStream).id)));
+    const inspect = (page: typeof pages[number]) => page.evaluate(async () => {
+      const pc = (window as any).probePC as RTCPeerConnection;
+      let frames = 0, audio = 0;
+      (await pc.getStats()).forEach(s => {
+        if (s.type !== 'inbound-rtp') return;
+        if (s.kind === 'video') frames += s.framesDecoded;
+        if (s.kind === 'audio') audio += s.packetsReceived;
+      });
+      return {
+        urls: pc.getConfiguration().iceServers?.flatMap(server => server.urls),
+        key: pc.localDescription?.sdp.match(/a=ice-ufrag:(\S+)/)?.[1],
+        connected: pc.connectionState === 'connected' && pc.signalingState === 'stable',
+        frames, audio,
+      };
+    });
+    const initial = await Promise.all(pages.map(inspect));
+    for (const state of initial) {
+      expect(state.urls).toHaveLength(2);
+      expect(state.urls?.every(url => url.startsWith('stun:'))).toBe(true);
+    }
+    // Simulate a network return on the answerer. The media and SDP exchange are real.
+    await pages[0].evaluate(() => window.dispatchEvent(new Event('online')));
+    for (const [i, page] of pages.entries()) {
+      await page.bringToFront();
+      await page.getByText('Call details').click();
+      await expect(page.getByText(/Decoded frames · [1-9]/)).toBeVisible({timeout: 10000});
+      await expect.poll(async () => {
+        const now = await inspect(page);
+        return now.connected && !!now.key && now.key !== initial[i].key &&
+          now.frames > initial[i].frames + 10 && now.audio > initial[i].audio;
+      }, {timeout: 20000}).toBe(true);
+      await page.locator('video').first().evaluate((v: HTMLVideoElement) =>
+        new Promise<void>((resolve, reject) => {
+          const timeout = setTimeout(() => reject(new Error('No rendered video after ICE restart')), 12000);
+          v.requestVideoFrameCallback(() => { clearTimeout(timeout); resolve(); });
+        }));
+      expect(await page.locator('video').first().evaluate((v: HTMLVideoElement) =>
+        (v.srcObject as MediaStream).id)).toBe(previous[i]);
+    }
     await pages[0].getByRole('button', { name: 'Next', exact: true }).click();
     for (const [index, page] of pages.entries()) {
       await expect.poll(() => page.locator('video').first().evaluate((video: HTMLVideoElement) => (video.srcObject as MediaStream)?.id), { timeout: 30_000 }).not.toBe(previous[index]);

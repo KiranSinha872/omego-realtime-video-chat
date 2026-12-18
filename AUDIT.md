@@ -14,7 +14,7 @@ audits; this was not a line-by-line review of third-party dependency source.
 | Images and styling | Original favicon removed; local OmeGo SVG used. System fonts, local styles, and local assets; no remote asset host. |
 | Product links and sharing | No original website/repository links in UI; root link is local; Share uses the current page origin. |
 | Runtime endpoints | No previous-owner API, Socket.IO domain, analytics, hosted database, cloud account, or hardcoded credentials. |
-| UI configuration | Production HTTPS API builds default to Cloudflare STUN if no override is supplied. Same-origin Socket.IO by default; localhost Vite proxy for development/preview. `VITE_ICE_SERVERS=[]` makes no external STUN/TURN requests. |
+| UI configuration | Production HTTPS API builds default to Cloudflare and Twilio STUN if no override is supplied. Same-origin Socket.IO by default; localhost Vite proxy for development/preview. `VITE_ICE_SERVERS=[]` makes no external STUN/TURN requests. |
 | Local environment | API: HOST, PORT, CLIENT_ORIGINS. UI: VITE_API_URL and empty VITE_ICE_SERVERS. No account IDs or credentials found. Actual environment files are ignored. |
 | Production configuration | New HTTPS-origin template, nginx reverse proxy/security headers/connection limits, and non-root systemd service. Reserved example domain must be replaced; no old deployment configuration retained. |
 | Dependencies | Standard package-registry dependencies, with compatible security updates and refreshed Bun lockfiles. Runtime, UI framework, and signaling stack retained. No Git URL dependency, private registry, or owner-owned package dependency found. |

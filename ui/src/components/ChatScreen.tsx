@@ -14,7 +14,7 @@ interface Props {
 
 export default function ChatScreen({ socket, nick, onLeave }: Props) {
   const { t } = useLang();
-  const { localStream, remoteStream, partnerNick, status, mediaError, interrupted, ready, findMatch, nextPerson, cancelSearch } =
+  const { localStream, remoteStream, partnerNick, status, mediaError, health, interrupted, ready, findMatch, nextPerson, cancelSearch } =
     useWebRTC(socket);
 
   const localRef = useRef<HTMLVideoElement>(null);
@@ -24,6 +24,7 @@ export default function ChatScreen({ socket, nick, onLeave }: Props) {
     if (localRef.current && localStream) localRef.current.srcObject = localStream;
   }, [localStream]);
 
+  const rendered = useRef({ frames: 0, last: 0, resets: 0 });
   const [playingId, setPlayingId] = useState<string>();
   const [blockedId, setBlockedId] = useState<string>();
   const [slowPeer, setSlowPeer] = useState<string>();
@@ -50,14 +51,42 @@ export default function ChatScreen({ socket, nick, onLeave }: Props) {
     };
     video.addEventListener("playing", checkFrame);
     video.addEventListener("resize", checkFrame);
+    rendered.current = { frames: 0, last: performance.now(), resets: 0 };
+    let callback: number | undefined;
+    const frame = () => {
+      if (video.srcObject !== remoteStream) return;
+      rendered.current.last = performance.now();
+      rendered.current.resets = 0;
+      callback = video.requestVideoFrameCallback(frame);
+    };
     video.srcObject = remoteStream;
+    if (typeof video.requestVideoFrameCallback === "function") callback = video.requestVideoFrameCallback(frame);
     playRemote(video, remoteStream);
     return () => {
+      if (callback !== undefined) video.cancelVideoFrameCallback(callback);
       video.removeEventListener("playing", checkFrame);
       video.removeEventListener("resize", checkFrame);
       video.srcObject = null;
     };
   }, [remoteStream]);
+
+  // After a rollback Chrome can keep decoding while the video stops painting.
+  // Reattach only if new frames arrive and a visible element has stopped rendering.
+  useEffect(() => {
+    const video = remoteRef.current;
+    if (!video || !remoteStream || !health?.frames || blocked ||
+        typeof video.requestVideoFrameCallback !== "function") return;
+    const state = rendered.current;
+    const advancing = health.frames > state.frames;
+    state.frames = health.frames;
+    if (document.hidden) state.last = performance.now();
+    if (!advancing || state.resets >= 2 || performance.now() - state.last < 4500) return;
+    state.last = performance.now();
+    state.resets++;
+    video.srcObject = null;
+    video.srcObject = remoteStream;
+    playRemote(video, remoteStream);
+  }, [remoteStream, health, blocked]);
 
   useEffect(() => {
     if (!partnerNick || playing) return;
@@ -186,6 +215,19 @@ export default function ChatScreen({ socket, nick, onLeave }: Props) {
             </motion.div>
           )}
         </AnimatePresence>
+
+        {health && (
+          <details className="absolute right-3 top-4 rounded-lg bg-black/75 px-3 py-2 text-xs text-white">
+            <summary className="cursor-pointer">{t("callStats")}</summary>
+            <div className="mt-2 space-y-1 tabular-nums" dir="ltr">
+              <div>ICE · {health.ice}</div>
+              <div>{t("packets")} · {health.packets}</div>
+              <div>{t("frames")} · {health.frames ?? "—"}</div>
+              <div>{t("retries")} · {health.attempts}</div>
+              {health.limited && <div>{t("reduced")}</div>}
+            </div>
+          </details>
+        )}
 
         {/* Local PiP */}
         <motion.div

@@ -28,6 +28,11 @@ export interface Strings {
   searchingSubtitle: string;
   connectingText: string;
   networkHint: string;
+  callStats: string;
+  packets: string;
+  frames: string;
+  retries: string;
+  reduced: string;
   playVideo: string;
   cameraDeniedTitle: string;
   // modal
@@ -88,6 +93,11 @@ const T: Record<Lang, Strings> = {
     searchingTitle: "상대방을 찾고 있습니다...",
     searchingSubtitle: "잠시만 기다려 주세요",
     connectingText: "연결 중...",
+    callStats: "통화 정보",
+    packets: "패킷",
+    frames: "디코딩된 프레임",
+    retries: "재시도",
+    reduced: "화질 낮춤",
     networkHint: "영상이 도착하지 않습니다. 다른 네트워크로 전환하거나 다음을 누르세요.",
     playVideo: "영상 재생",
     cameraDeniedTitle: "카메라 접근이 거부됨",
@@ -140,6 +150,11 @@ const T: Record<Lang, Strings> = {
     searchingTitle: "Looking for someone...",
     searchingSubtitle: "This usually takes just a moment",
     connectingText: "Connecting...",
+    callStats: "Call details",
+    packets: "Video packets",
+    frames: "Decoded frames",
+    retries: "Restarts",
+    reduced: "Reduced quality",
     networkHint: "No video yet. Try another network or tap Next.",
     playVideo: "Tap to play video",
     cameraDeniedTitle: "Camera access denied",
@@ -192,6 +207,11 @@ const T: Record<Lang, Strings> = {
     searchingTitle: "Ищем собеседника...",
     searchingSubtitle: "Обычно это займёт секунду",
     connectingText: "Подключение...",
+    callStats: "Сведения о звонке",
+    packets: "Видеопакеты",
+    frames: "Декодированные кадры",
+    retries: "Перезапуски",
+    reduced: "Сниженное качество",
     networkHint: "Нет видео. Смените сеть или нажмите «Далее».",
     playVideo: "Воспроизвести видео",
     cameraDeniedTitle: "Доступ к камере запрещён",
@@ -244,6 +264,11 @@ const T: Record<Lang, Strings> = {
     searchingTitle: "Kimnidir izlayapman...",
     searchingSubtitle: "Bu odatda bir zumda bo'ladi",
     connectingText: "Ulanmoqda...",
+    callStats: "Qo‘ng‘iroq tafsilotlari",
+    packets: "Video paketlar",
+    frames: "Dekodlangan kadrlar",
+    retries: "Qayta urinishlar",
+    reduced: "Sifat pasaytirildi",
     networkHint: "Video kelmayapti. Boshqa tarmoqni sinab ko‘ring yoki Keyingisini bosing.",
     playVideo: "Videoni ijro etish",
     cameraDeniedTitle: "Kamera ruxsati rad etildi",

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { monitorCall, type CallHealth } from "./callHealth";
 import type { Socket } from "socket.io-client";
 
 const ICE_SERVERS: RTCConfiguration = {
@@ -6,7 +7,7 @@ const ICE_SERVERS: RTCConfiguration = {
   iceServers: import.meta.env.VITE_ICE_SERVERS
     ? JSON.parse(import.meta.env.VITE_ICE_SERVERS)
     : import.meta.env.PROD && import.meta.env.VITE_API_URL?.startsWith("https://")
-      ? [{ urls: "stun:stun.cloudflare.com:3478" }]
+      ? [{ urls: "stun:stun.cloudflare.com:3478" }, { urls: "stun:global.stun.twilio.com:3478" }]
       : [],
 };
 
@@ -16,9 +17,9 @@ export function useWebRTC(socket: Socket | null) {
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const partnerIdRef = useRef<string | null>(null);
-  const mediaReadyRef = useRef<Promise<MediaStream | null>>(Promise.resolve(null));
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const [health, setHealth] = useState<CallHealth | null>(null);
 
   const clearSearchTimer = () => {
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
@@ -38,7 +39,7 @@ export function useWebRTC(socket: Socket | null) {
     let cancelled = false;
     const request = navigator.mediaDevices?.getUserMedia({ video: true, audio: true })
       ?? Promise.reject(new Error("Camera requires localhost or HTTPS."));
-    mediaReadyRef.current = request.then((stream) => {
+    void request.then((stream) => {
       if (cancelled) {
         stream.getTracks().forEach((track) => track.stop());
         return null;
@@ -70,7 +71,9 @@ export function useWebRTC(socket: Socket | null) {
     const closeConnection = () => {
       pcRef.current?.close();
       pcRef.current = null;
-      pendingIceRef.current = [];
+      cleanupRef.current?.();
+      cleanupRef.current = null;
+      setHealth(null);
       partnerIdRef.current = null;
       setInterrupted(false);
       setRemoteStream(null);
@@ -78,11 +81,7 @@ export function useWebRTC(socket: Socket | null) {
       setStatus("idle");
     };
 
-    const createPC = (partnerId: string): RTCPeerConnection => {
-      if (pcRef.current) {
-        pcRef.current.close();
-        pcRef.current = null;
-      }
+    const createPC = (partnerId: string, initiate: boolean) => {
       partnerIdRef.current = partnerId;
 
       const pc = new RTCPeerConnection(ICE_SERVERS);
@@ -96,6 +95,9 @@ export function useWebRTC(socket: Socket | null) {
       pc.ontrack = (e) => {
         if (pcRef.current !== pc) return;
         // A receiver can deliver streamless tracks, or audio before video.
+        for (const current of incoming.getTracks()) {
+          if (current.kind === e.track.kind && current !== e.track) incoming.removeTrack(current);
+        }
         incoming.addTrack(e.track);
         setRemoteStream(incoming);
       };
@@ -113,7 +115,80 @@ export function useWebRTC(socket: Socket | null) {
         setInterrupted(pc.connectionState === "disconnected" || pc.connectionState === "failed");
       };
 
-      return pc;
+      // Serialize SDP operations. When both browsers restart together, the
+      // original answerer rolls back, while the original caller keeps its offer.
+      let operations = Promise.resolve();
+      const active = () => pcRef.current === pc && socket.connected;
+      const enqueue = (operation: () => Promise<void>) => {
+        operations = operations.then(() => active() ? operation() : undefined).catch(() => {
+          if (!active()) return;
+          socket.emit("next");
+          closeConnection();
+        });
+      };
+      const offer = (iceRestart: boolean) => enqueue(async () => {
+        if (pc.signalingState !== "stable") return;
+        const description = await pc.createOffer({ iceRestart });
+        if (!active()) return;
+        await pc.setLocalDescription(description);
+        if (active()) socket.emit("webrtc_offer", { offer: pc.localDescription, to: partnerId });
+      });
+
+      // During an ICE restart the old remote description is still present.
+      // Hold early candidates until the matching ICE generation is installed.
+      let pending: RTCIceCandidateInit[] = [];
+      const matches = (c: RTCIceCandidateInit) => !!pc.remoteDescription &&
+        (!c.usernameFragment || pc.remoteDescription.sdp.split(/\r?\n/).includes("a=ice-ufrag:" + c.usernameFragment));
+      const add = (candidate: RTCIceCandidateInit) => pc.addIceCandidate(candidate).catch(() => {});
+      const describe = (description: RTCSessionDescriptionInit) => enqueue(async () => {
+        if (description.type === "offer" && initiate && pc.signalingState !== "stable") return;
+        if (description.type === "answer" && pc.signalingState !== "have-local-offer") return;
+        await pc.setRemoteDescription(description);
+        if (!active()) return;
+        for (const candidate of pending) {
+          if (matches(candidate)) await add(candidate);
+        }
+        pending = [];
+        if (description.type !== "offer" || !active()) return;
+        const answer = await pc.createAnswer();
+        if (!active()) return;
+        await pc.setLocalDescription(answer);
+        if (active()) socket.emit("webrtc_answer", { answer: pc.localDescription, to: partnerId });
+      });
+      type Peer = { from: string };
+      let deferred: ReturnType<typeof setTimeout> | undefined;
+      const onOffer = (data: Peer & { offer: RTCSessionDescriptionInit }) => {
+        if (data.from !== partnerId) return;
+        clearTimeout(deferred);
+        describe(data.offer);
+      };
+      const onAnswer = (data: Peer & { answer: RTCSessionDescriptionInit }) => {
+        if (data.from === partnerId) describe(data.answer);
+      };
+      const onCandidate = (data: Peer & { candidate: RTCIceCandidateInit }) => {
+        if (data.from !== partnerId) return;
+        enqueue(async () => {
+          if (matches(data.candidate)) await add(data.candidate);
+          else if (pending.length < 64) pending.push(data.candidate);
+        });
+      };
+      socket.on("webrtc_offer", onOffer);
+      socket.on("webrtc_answer", onAnswer);
+      socket.on("ice_candidate", onCandidate);
+      // Avoid simultaneous rollback on a shared network outage. A peer offer
+      // supersedes the answerer's scheduled restart.
+      const stop = monitorCall(pc, () => {
+        if (initiate) offer(true);
+        else deferred = setTimeout(() => offer(true), 1500);
+      }, setHealth);
+      cleanupRef.current = () => {
+        clearTimeout(deferred);
+        stop();
+        socket.off("webrtc_offer", onOffer);
+        socket.off("webrtc_answer", onAnswer);
+        socket.off("ice_candidate", onCandidate);
+      };
+      if (initiate) offer(false);
     };
 
     const autoSearch = () => {
@@ -126,77 +201,13 @@ export function useWebRTC(socket: Socket | null) {
       }, 500);
     };
 
-    socket.on("matched", async ({ partnerId, shouldInitiate, partnerNick: nick }) => {
+    socket.on("matched", ({ partnerId, shouldInitiate, partnerNick: nick }) => {
       clearSearchTimer();
+      // Searching is only enabled after capture succeeds.
+      if (!localStreamRef.current || pcRef.current) return;
       setPartnerNick(nick);
       setStatus("connected");
-      partnerIdRef.current = partnerId;
-
-      if (shouldInitiate) {
-        const stream = await mediaReadyRef.current;
-        if (!stream || partnerIdRef.current !== partnerId) return;
-        const pc = createPC(partnerId);
-        pc.createOffer()
-          .then((offer) => pcRef.current === pc ? pc.setLocalDescription(offer) : undefined)
-          .then(() => {
-            if (pcRef.current === pc) {
-              socket.emit("webrtc_offer", { offer: pc.localDescription, to: partnerId });
-            }
-          })
-          .catch(console.error);
-      }
-    });
-
-    socket.on("webrtc_offer", async ({ offer, from }) => {
-      if (from !== partnerIdRef.current) return;
-      const stream = await mediaReadyRef.current;
-      if (!stream || partnerIdRef.current !== from) return;
-      const pc = createPC(from);
-      try {
-        await pc.setRemoteDescription(new RTCSessionDescription(offer));
-        if (pcRef.current !== pc) return;
-        for (const candidate of pendingIceRef.current.splice(0)) {
-          await pc.addIceCandidate(candidate).catch(console.error);
-        }
-        const answer = await pc.createAnswer();
-        if (pcRef.current !== pc) return;
-        await pc.setLocalDescription(answer);
-        if (pcRef.current === pc) {
-          socket.emit("webrtc_answer", { answer: pc.localDescription, to: from });
-        }
-      } catch {
-        // A peer's malformed SDP must not become an unhandled rejection.
-        if (pcRef.current === pc) {
-          socket.emit("next");
-          closeConnection();
-        }
-      }
-    });
-
-    socket.on("webrtc_answer", async ({ answer, from }) => {
-      const pc = pcRef.current;
-      if (!pc || from !== partnerIdRef.current) return;
-      try {
-        await pc.setRemoteDescription(new RTCSessionDescription(answer));
-        if (pcRef.current !== pc) return;
-        for (const candidate of pendingIceRef.current.splice(0)) {
-          await pc.addIceCandidate(candidate).catch(console.error);
-        }
-      } catch {
-        if (pcRef.current === pc) {
-          socket.emit("next");
-          closeConnection();
-        }
-      }
-    });
-
-    socket.on("ice_candidate", async ({ candidate, from }) => {
-      if (from !== partnerIdRef.current) return;
-      if (!pcRef.current?.remoteDescription) {
-        pendingIceRef.current.push(candidate);
-      } else {
-        await pcRef.current.addIceCandidate(candidate).catch(console.error);
-      }
+      createPC(partnerId, shouldInitiate);
     });
 
     socket.on("searching", () => setStatus("searching"));
@@ -226,9 +237,6 @@ export function useWebRTC(socket: Socket | null) {
       socket.off("connect", onConnect);
       socket.off("disconnect", onDisconnect);
       socket.off("matched");
-      socket.off("webrtc_offer");
-      socket.off("webrtc_answer");
-      socket.off("ice_candidate");
       socket.off("searching");
       socket.off("partner_left");
       socket.off("user_disconnected");
@@ -248,7 +256,9 @@ export function useWebRTC(socket: Socket | null) {
       socket.emit("next", { partnerId: partnerIdRef.current });
       pcRef.current?.close();
       pcRef.current = null;
-      pendingIceRef.current = [];
+      cleanupRef.current?.();
+      cleanupRef.current = null;
+      setHealth(null);
       partnerIdRef.current = null;
       setInterrupted(false);
       setRemoteStream(null);
@@ -275,7 +285,8 @@ export function useWebRTC(socket: Socket | null) {
     partnerNick,
     status,
     mediaError,
-    interrupted,
+    health,
+    interrupted: interrupted || !!health?.stalled,
     ready: socketConnected && !!localStream,
     findMatch,
     nextPerson,
