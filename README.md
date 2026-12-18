@@ -88,8 +88,8 @@ for skip/disconnect/matchmaking; it never receives video media.
 | `VITE_API_URL` | `ui/.env` | `/` (same origin) |
 | `VITE_ICE_SERVERS` | `ui/.env` | `[]` |
 
-Runtime configuration contains no previous-owner endpoints, brand links, hosted
-assets, or public STUN defaults. New deployment templates are in `deploy/`; they
+Runtime configuration contains no previous-owner endpoints, brand links, or hosted
+assets. New deployment templates are in `deploy/`; they
 use reserved example domains that you must replace. No original remote is
 configured to the previous owner. Attribution is retained in LICENSE and
 THIRD_PARTY_NOTICES.md. The original clone history is preserved only in the
@@ -99,9 +99,10 @@ all Git metadata and local artifacts.
 Package registry URLs in lockfiles are dependency installation sources, not runtime
 services. Dependencies require network access to install; the local app does not.
 
-By default WebRTC uses host ICE candidates only, suitable for the same computer
-or a reachable local network. Calls across unrelated networks/restrictive NATs
-need STUN/TURN that you operate. Set `VITE_ICE_SERVERS` to a JSON array of your
+Local WebRTC uses host ICE candidates only, suitable for the same computer
+or a reachable local network. Production builds with an HTTPS API URL and no
+ICE override use Cloudflare STUN for public address discovery. This exposes
+the client's network address to the STUN service. Some networks require TURN. Set `VITE_ICE_SERVERS` to a JSON array of your
 own `RTCIceServer` entries to enable that explicitly. Restart Vite after env changes.
 For LAN use, also explicitly configure bind addresses, API URL, allowed origins,
 and trusted HTTPS: camera access requires localhost or a secure context.

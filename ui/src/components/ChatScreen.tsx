@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { SkipForward, LogOut, Wifi, VideoOff, Users } from "lucide-react";
 import type { Socket } from "socket.io-client";
@@ -14,7 +14,7 @@ interface Props {
 
 export default function ChatScreen({ socket, nick, onLeave }: Props) {
   const { t } = useLang();
-  const { localStream, remoteStream, partnerNick, status, mediaError, ready, findMatch, nextPerson, cancelSearch } =
+  const { localStream, remoteStream, partnerNick, status, mediaError, interrupted, ready, findMatch, nextPerson, cancelSearch } =
     useWebRTC(socket);
 
   const localRef = useRef<HTMLVideoElement>(null);
@@ -24,9 +24,49 @@ export default function ChatScreen({ socket, nick, onLeave }: Props) {
     if (localRef.current && localStream) localRef.current.srcObject = localStream;
   }, [localStream]);
 
+  const [playingId, setPlayingId] = useState<string>();
+  const [blockedId, setBlockedId] = useState<string>();
+  const [slowPeer, setSlowPeer] = useState<string>();
+  const playing = !!remoteStream && playingId === remoteStream.id && !interrupted;
+  const blocked = remoteStream && blockedId === remoteStream.id;
+
+  function playRemote(video: HTMLVideoElement, stream: MediaStream) {
+    video.play().then(() => {
+      if (video.srcObject === stream) setBlockedId(undefined);
+    }).catch(() => {
+      if (video.srcObject === stream) setBlockedId(stream.id);
+    });
+  }
+
   useEffect(() => {
-    if (remoteRef.current && remoteStream) remoteRef.current.srcObject = remoteStream;
+    const video = remoteRef.current;
+    if (!video || !remoteStream) return;
+    // A track event only means SDP was accepted. Wait for a decoded frame.
+    const checkFrame = () => {
+      if (video.srcObject === remoteStream && !video.paused && video.videoWidth > 0 &&
+          video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        setPlayingId(remoteStream.id);
+      }
+    };
+    video.addEventListener("playing", checkFrame);
+    video.addEventListener("resize", checkFrame);
+    video.srcObject = remoteStream;
+    playRemote(video, remoteStream);
+    return () => {
+      video.removeEventListener("playing", checkFrame);
+      video.removeEventListener("resize", checkFrame);
+      video.srcObject = null;
+    };
   }, [remoteStream]);
+
+  useEffect(() => {
+    if (!partnerNick || playing) return;
+    const timer = setTimeout(() => setSlowPeer(partnerNick), 12000);
+    return () => {
+      clearTimeout(timer);
+      setSlowPeer(undefined);
+    };
+  }, [partnerNick, playing]);
 
   return (
     <div className="h-full flex flex-col" style={{ background: "var(--bg)" }}>
@@ -43,11 +83,11 @@ export default function ChatScreen({ socket, nick, onLeave }: Props) {
 
       {/* ── Video area ──────────────────────────────────────── */}
       <div className="flex-1 relative overflow-hidden bg-black min-h-0">
-        <video ref={remoteRef} autoPlay playsInline className="w-full h-full object-cover" />
+        <video ref={remoteRef} playsInline className="w-full h-full object-cover" />
 
         {/* Status overlays */}
         <AnimatePresence>
-          {(!remoteStream || status !== "connected") && (
+          {(!playing || status !== "connected") && (
             <motion.div
               key="overlay"
               initial={{ opacity: 0 }}
@@ -105,7 +145,7 @@ export default function ChatScreen({ socket, nick, onLeave }: Props) {
               )}
 
               {/* Connecting (matched, awaiting stream) */}
-              {!mediaError && status === "connected" && !remoteStream && (
+              {!mediaError && status === "connected" && !playing && (
                 <div className="flex flex-col items-center gap-4">
                   <motion.div
                     animate={{ rotate: 360 }}
@@ -116,6 +156,14 @@ export default function ChatScreen({ socket, nick, onLeave }: Props) {
                   <p style={{ color: "var(--muted)", fontSize: 15 }}>
                     {t("connectingText")} {partnerNick ?? ""}
                   </p>
+                  {blocked ? (
+                    <button className="rounded-xl bg-violet-700 px-5 py-3 text-white"
+                      onClick={() => remoteRef.current && playRemote(remoteRef.current, remoteStream)}>
+                      {t("playVideo")}
+                    </button>
+                  ) : (interrupted || slowPeer === partnerNick) && (
+                    <p role="status" className="px-6 text-center text-sm text-white">{t("networkHint")}</p>
+                  )}
                 </div>
               )}
             </motion.div>
@@ -124,7 +172,7 @@ export default function ChatScreen({ socket, nick, onLeave }: Props) {
 
         {/* Partner badge */}
         <AnimatePresence>
-          {remoteStream && partnerNick && (
+          {playing && partnerNick && (
             <motion.div
               key="badge"
               initial={{ opacity: 0, x: -12 }}

@@ -124,3 +124,60 @@ test('denied camera leaves a usable local error and exit', async ({ browser }) =
     await expect(page.getByRole('button', { name: 'Get started' })).toBeVisible();
   } finally { await context.close(); }
 });
+
+test('a match without a media route stays in connecting state', async ({ browser }) => {
+  const pages = await Promise.all([browser.newPage(), browser.newPage()]);
+  try {
+    for (const [i, page] of pages.entries()) {
+      await page.addInitScript((index) => {
+        localStorage.setItem('nick', 'blocked_' + index);
+        localStorage.setItem('did', 'blocked_' + index);
+        // No relay available. SDP and track events still arrive.
+        window.RTCPeerConnection = class extends RTCPeerConnection {
+          constructor(config?: RTCConfiguration) {
+            super({ ...config, iceServers: [], iceTransportPolicy: 'relay' });
+          }
+        };
+      }, i);
+      await page.goto('/');
+      await page.getByRole('button', { name: 'Find Someone' }).click();
+    }
+    for (const page of pages) {
+      await expect.poll(() => page.locator('video').first().evaluate((v: HTMLVideoElement) =>
+        (v.srcObject as MediaStream)?.getVideoTracks().length)).toBe(1);
+      await expect(page.getByText(/Connecting\.\.\./)).toBeVisible();
+      await expect(page.getByText(/network|Network/).first()).toBeVisible({ timeout: 18000 });
+    }
+  } finally { await Promise.all(pages.map(page => page.close())); }
+});
+
+test('mobile playback recovers from autoplay rejection with streamless tracks', async ({ browser }) => {
+  const pages = await Promise.all([browser.newPage({ isMobile: true, viewport: {width: 390, height: 844} }), browser.newPage()]);
+  try {
+    for (const [i, page] of pages.entries()) {
+      await page.addInitScript((index) => {
+        localStorage.setItem('nick', 'mobile_' + index);
+        localStorage.setItem('did', 'mobile_' + index);
+        const addTrack = RTCPeerConnection.prototype.addTrack;
+        RTCPeerConnection.prototype.addTrack = function(track) { return addTrack.call(this, track); };
+        const play = HTMLMediaElement.prototype.play;
+        let deny = true;
+        HTMLMediaElement.prototype.play = function() {
+          if (!this.muted && deny) {
+            deny = false;
+            return Promise.reject(new DOMException('Tap required', 'NotAllowedError'));
+          }
+          return play.call(this);
+        };
+      }, i);
+      await page.goto('/');
+      await page.getByRole('button', { name: 'Find Someone' }).click();
+    }
+    for (const [i, page] of pages.entries()) {
+      await page.getByRole('button', { name: 'Tap to play video' }).click();
+      await expect(page.getByText('mobile_' + (1-i), {exact:true})).toBeVisible();
+      await expect.poll(() => page.locator('video').first().evaluate((v: HTMLVideoElement) =>
+        v.getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(3);
+    }
+  } finally { await Promise.all(pages.map(page => page.close())); }
+});

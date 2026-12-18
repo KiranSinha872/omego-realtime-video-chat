@@ -2,8 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
 
 const ICE_SERVERS: RTCConfiguration = {
-  // No external STUN/TURN requests for local use. Supply your own servers explicitly.
-  iceServers: JSON.parse(import.meta.env.VITE_ICE_SERVERS || "[]"),
+  // An explicit [] keeps local or private installations fully offline.
+  iceServers: import.meta.env.VITE_ICE_SERVERS
+    ? JSON.parse(import.meta.env.VITE_ICE_SERVERS)
+    : import.meta.env.PROD && import.meta.env.VITE_API_URL?.startsWith("https://")
+      ? [{ urls: "stun:stun.cloudflare.com:3478" }]
+      : [],
 };
 
 export type ChatStatus = "idle" | "searching" | "connected";
@@ -26,6 +30,7 @@ export function useWebRTC(socket: Socket | null) {
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [partnerNick, setPartnerNick] = useState<string | null>(null);
   const [status, setStatus] = useState<ChatStatus>("idle");
+  const [interrupted, setInterrupted] = useState(false);
   const [mediaError, setMediaError] = useState<string | null>(null);
 
   // Request camera + mic once on mount
@@ -67,6 +72,7 @@ export function useWebRTC(socket: Socket | null) {
       pcRef.current = null;
       pendingIceRef.current = [];
       partnerIdRef.current = null;
+      setInterrupted(false);
       setRemoteStream(null);
       setPartnerNick(null);
       setStatus("idle");
@@ -88,21 +94,23 @@ export function useWebRTC(socket: Socket | null) {
 
       const incoming = new MediaStream();
       pc.ontrack = (e) => {
-        e.streams[0].getTracks().forEach((t) => incoming.addTrack(t));
+        if (pcRef.current !== pc) return;
+        // A receiver can deliver streamless tracks, or audio before video.
+        incoming.addTrack(e.track);
         setRemoteStream(incoming);
       };
 
       pc.onicecandidate = (e) => {
-        if (e.candidate) {
+        if (pcRef.current === pc && e.candidate) {
           socket.emit("ice_candidate", { candidate: e.candidate, to: partnerId });
         }
       };
 
+      // A mobile handoff may briefly disconnect ICE. Keep the match while
+      // the browser recovers, and let the user choose Next if it cannot.
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === "disconnected" || pc.connectionState === "failed") {
-          socket.emit("next");
-          closeConnection();
-        }
+        if (pcRef.current !== pc) return;
+        setInterrupted(pc.connectionState === "disconnected" || pc.connectionState === "failed");
       };
 
       return pc;
@@ -242,6 +250,7 @@ export function useWebRTC(socket: Socket | null) {
       pcRef.current = null;
       pendingIceRef.current = [];
       partnerIdRef.current = null;
+      setInterrupted(false);
       setRemoteStream(null);
       setPartnerNick(null);
       setStatus("searching");
@@ -266,6 +275,7 @@ export function useWebRTC(socket: Socket | null) {
     partnerNick,
     status,
     mediaError,
+    interrupted,
     ready: socketConnected && !!localStream,
     findMatch,
     nextPerson,

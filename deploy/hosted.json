@@ -8,5 +8,7 @@
   "renderPlan": "free",
   "renderRegion": "singapore",
   "backendInstances": 1,
-  "iceServersConfigured": false
+  "iceServersConfigured": true,
+  "stun": "stun:stun.cloudflare.com:3478",
+  "turnConfigured": false
 }

@@ -27,6 +27,8 @@ export interface Strings {
   searchingTitle: string;
   searchingSubtitle: string;
   connectingText: string;
+  networkHint: string;
+  playVideo: string;
   cameraDeniedTitle: string;
   // modal
   modalTitle: string;
@@ -86,6 +88,8 @@ const T: Record<Lang, Strings> = {
     searchingTitle: "상대방을 찾고 있습니다...",
     searchingSubtitle: "잠시만 기다려 주세요",
     connectingText: "연결 중...",
+    networkHint: "영상이 도착하지 않습니다. 다른 네트워크로 전환하거나 다음을 누르세요.",
+    playVideo: "영상 재생",
     cameraDeniedTitle: "카메라 접근이 거부됨",
     modalTitle: "이용 방법",
     modalSubtitle: "익명 · 비저장 · P2P",
@@ -136,6 +140,8 @@ const T: Record<Lang, Strings> = {
     searchingTitle: "Looking for someone...",
     searchingSubtitle: "This usually takes just a moment",
     connectingText: "Connecting...",
+    networkHint: "No video yet. Try another network or tap Next.",
+    playVideo: "Tap to play video",
     cameraDeniedTitle: "Camera access denied",
     modalTitle: "How it works",
     modalSubtitle: "Anonymous · Ephemeral · Peer-to-peer",
@@ -186,6 +192,8 @@ const T: Record<Lang, Strings> = {
     searchingTitle: "Ищем собеседника...",
     searchingSubtitle: "Обычно это займёт секунду",
     connectingText: "Подключение...",
+    networkHint: "Нет видео. Смените сеть или нажмите «Далее».",
+    playVideo: "Воспроизвести видео",
     cameraDeniedTitle: "Доступ к камере запрещён",
     modalTitle: "Как это работает",
     modalSubtitle: "Анонимно · Без хранения · P2P",
@@ -236,6 +244,8 @@ const T: Record<Lang, Strings> = {
     searchingTitle: "Kimnidir izlayapman...",
     searchingSubtitle: "Bu odatda bir zumda bo'ladi",
     connectingText: "Ulanmoqda...",
+    networkHint: "Video kelmayapti. Boshqa tarmoqni sinab ko‘ring yoki Keyingisini bosing.",
+    playVideo: "Videoni ijro etish",
     cameraDeniedTitle: "Kamera ruxsati rad etildi",
     modalTitle: "Qanday ishlaydi",
     modalSubtitle: "Anonim · Saqlanmaydi · Peer-to-peer",

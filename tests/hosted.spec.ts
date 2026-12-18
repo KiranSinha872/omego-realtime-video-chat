@@ -36,12 +36,24 @@ test('hosted backend accepts its frontend and rejects other browser origins', as
 });
 
 test('hosted browsers exchange video, rematch, leave, and cancel', async ({ browser }) => {
-  const contexts = await Promise.all([browser.newContext({ permissions: ['camera', 'microphone'] }), browser.newContext({ permissions: ['camera', 'microphone'] })]);
+  const contexts = await Promise.all([browser.newContext({ isMobile: true, viewport: {width: 390, height: 844}, permissions: ['camera', 'microphone'] }), browser.newContext({ permissions: ['camera', 'microphone'] })]);
   const pages = await Promise.all(contexts.map((context) => context.newPage()));
   const errors: string[] = [];
   try {
     for (const [index, page] of pages.entries()) {
       page.on('pageerror', (error) => errors.push(error.message));
+      await page.addInitScript(() => {
+        window.RTCPeerConnection = class extends RTCPeerConnection {
+          constructor(config?: RTCConfiguration) {
+            super(config);
+            console.info('ICE servers:', this.getConfiguration().iceServers?.length);
+            this.addEventListener('icecandidate', e => {
+              if (e.candidate) console.info('ICE type:', e.candidate.type);
+            });
+          }
+        };
+      });
+      page.on('console', line => { if (line.text().startsWith('ICE ')) console.log(index, line.text()); });
       await page.goto(frontend!);
       await expect(page).toHaveTitle('OmeGo');
       await page.getByRole('button', { name: 'Get started' }).click();
@@ -52,7 +64,9 @@ test('hosted browsers exchange video, rematch, leave, and cancel', async ({ brow
     }
     for (const page of pages) {
       await expect.poll(() => page.locator('video').first().evaluate((video: HTMLVideoElement) => video.videoWidth), { timeout: 30_000 }).toBeGreaterThan(0);
-      await expect.poll(() => page.locator('video').first().evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(0);
+      await expect.poll(() => page.locator('video').first().evaluate((video: HTMLVideoElement) =>
+        video.getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(5);
+      await expect(page.getByText(/Connecting\.\.\./)).toBeHidden();
       await expect.poll(() => page.locator('video').first().evaluate((video: HTMLVideoElement) =>
         (video.srcObject as MediaStream)?.getAudioTracks().some((track) => track.readyState === 'live')
       )).toBe(true);
