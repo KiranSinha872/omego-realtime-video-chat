@@ -74,6 +74,7 @@ export default function ChatScreen({ socket, nick, onLeave }: Props) {
         <span className="hidden truncate px-2 sm:inline" style={{ color: "var(--muted)", maxWidth: 140 }}>{nick}</span>
         <button
           onClick={onLeave}
+          aria-label={t("leaveBtn")}
           className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 font-medium transition-colors duration-150 hover:text-red-400"
           style={{ color: "var(--muted)" }}
         >
