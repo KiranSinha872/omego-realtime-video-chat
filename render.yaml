@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: omego-api
+    runtime: node
+    plan: free
+    region: singapore
+    numInstances: 1
+    autoDeployTrigger: commit
+    repo: https://github.com/KiranSinha872/omego-realtime-video-chat
+    branch: main
+    rootDir: api
+    buildCommand: bun install --frozen-lockfile
+    startCommand: bun run start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: BUN_VERSION
+        value: 1.4.5
+      - key: CLIENT_ORIGINS
+        sync: false

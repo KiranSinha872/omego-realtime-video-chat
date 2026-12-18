@@ -41,3 +41,7 @@ artifacts/
 .aws/
 .codex/
 .agents/
+
+# Hosting CLI project metadata
+.vercel/
+.render/

@@ -115,3 +115,11 @@ MIT. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 for original author attribution, source provenance, and dependency notices.
 
 Repository: [KiranSinha872/omego-realtime-video-chat](https://github.com/KiranSinha872/omego-realtime-video-chat).
+
+## Hosted deployment
+
+The selected setup is a Vercel static frontend (`ui/`) plus one Render Free
+Bun/Socket.IO backend (`api/`, Singapore). `render.yaml` and `ui/vercel.json`
+define the builds. Set the actual backend HTTPS origin as Vercel `VITE_API_URL`
+and the actual frontend HTTPS origin as Render `CLIENT_ORIGINS`.
+See [the split-hosting instructions](DEPLOYMENT.md#vercel-frontend--render-backend).

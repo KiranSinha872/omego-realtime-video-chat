@@ -118,3 +118,41 @@ any service; Git publishing was requested separately afterward.
 The initialization commands above are for a new folder extracted from an archive;
 do not rerun them in an already connected checkout. For routine changes here,
 review `git diff`, commit the intended files, and run `git push`.
+
+## Vercel frontend + Render backend
+
+The split deployment keeps a single Bun/Socket.IO backend on Render and deploys
+only the `ui` directory as a Vite frontend on Vercel. `render.yaml` defines a free
+backend. `ui/vercel.json` defines the static frontend build and security headers.
+The Vite development proxy is only for local use and is not a production proxy.
+
+1. Create the Vercel project from this GitHub repository with **Root Directory
+   `ui`** and Framework **Vite**. Keep the install/build/output commands from
+   `ui/vercel.json`. Do not deploy the repository root as a Vercel Functions app.
+2. Reserve the frontend production URL, then create the Render Blueprint or a
+   Web Service using the repository's `render.yaml`. Set `CLIENT_ORIGINS` to the
+   exact Vercel production origin, e.g. `https://your-project.vercel.app`.
+   Set `HOST=0.0.0.0`, `NODE_ENV=production`, `BUN_VERSION=1.4.5`; let Render supply
+   `PORT`. Build: `bun install --frozen-lockfile`; start: `bun run start`;
+   root directory: `api`. Keep one backend instance.
+3. Set Vercel's **Production** build environment `VITE_API_URL` to the actual
+   Render backend origin, e.g. `https://your-service.onrender.com`, without a
+   trailing slash. Set `VITE_ICE_SERVERS=[]` for host-candidate-only calls, or
+   explicitly configure ICE servers you control. Deploy/redeploy the frontend.
+   Builds on Vercel fail early if an HTTPS API origin is missing.
+4. Make sure the backend's `CLIENT_ORIGINS` contains the actual frontend origin.
+   If it changes, update Render and redeploy the backend. Add custom domains or
+   intentional preview deployment origins individually; no `*.vercel.app` wildcard.
+5. Open the deployed frontend in two isolated Chrome profiles with different
+   nicknames. Allow camera/microphone, Find, verify both video streams, Next and
+   Leave. Test polling and WebSocket connections plus an unauthorized Origin.
+
+Vercel `VITE_*` inputs are public and fixed at build time. Render backend env is
+runtime configuration. Never place hosting tokens or long-lived TURN secrets
+in Vercel's public build inputs. Default ICE configuration is suitable for local
+network tests; reliable calls across unrelated networks still require STUN/TURN.
+
+Render Free can sleep after 15 minutes without inbound traffic and take about
+one minute to wake. Restart/redeploy clears the in-memory queue and active
+sessions. Free hosting is for demos, not an availability guarantee. No database
+or paid service is created by this configuration.

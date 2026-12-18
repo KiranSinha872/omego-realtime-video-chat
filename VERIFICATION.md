@@ -36,3 +36,11 @@ was requested separately afterward.
 
 Run `npm run dev` and open http://localhost:5173. See README.md for architecture,
 DEPLOYMENT.md for hosting/fresh-repository instructions, and AUDIT.md for findings.
+
+## Split-hosting preparation
+
+Added Render Free single-instance configuration and Vercel UI-only build settings.
+The nine local regression tests and full check command still pass. Vercel-mode
+build verification rejects missing backend configuration and succeeds with an
+explicit HTTPS backend origin. Live hosting verification is pending account
+connection and creation of the frontend/backend services.
